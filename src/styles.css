@@ -784,6 +784,8 @@ html[data-nav='zoom']::view-transition-new(root) { animation: vt-fade-in 0.4s ea
   background: radial-gradient(75% 45% at 50% var(--y, 60%), rgba(255, 236, 190, 0.55), rgba(232, 194, 122, 0.12) 55%, transparent);
 }
 /* Letterbox bars that also cover the notch and the home indicator, so the frame sits inside what you can see. */
+/* Day breaking at the end of the film: the page's own white. */
+.ceremony-dawn { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: var(--bg); }
 .ceremony-bar { position: absolute; left: 0; right: 0; background: #000; pointer-events: none; will-change: transform; }
 .ceremony-bar.top { height: calc(env(safe-area-inset-top) + clamp(30px, 6vh, 64px)); }
 .ceremony-bar.bottom { height: calc(env(safe-area-inset-bottom) + clamp(30px, 6vh, 64px)); }

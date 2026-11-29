@@ -271,15 +271,15 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
       const kx = dx / 2 - dy * bow, ky = dy / 2 + dx * bow
       const at = (t: number) => {
         const x = 2 * (1 - t) * t * kx + t * t * dx, y = 2 * (1 - t) * t * ky + t * t * dy
-        const s = lerp(1, 0.08, t * t)
+        const s = lerp(1, 0.08, Math.pow(t, 1.4))
         return `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`
       }
       lit.animate(
         [
           { transform: at(0), opacity: 1 },
           { transform: at(0.3), opacity: 1, offset: 0.3 },
-          { transform: at(0.6), opacity: 1, offset: 0.6 },
-          { transform: at(0.85), opacity: 0.9, offset: 0.85 },
+          { transform: at(0.6), opacity: 0.85, offset: 0.6 },
+          { transform: at(0.85), opacity: 0.5, offset: 0.85 },
           { transform: at(1), opacity: 0 },
         ],
         { duration: fly, delay: words.length > 1 ? ((words.length - 1 - i) / (words.length - 1)) * spread : 0, easing: 'cubic-bezier(0.55, 0, 0.8, 0.35)', fill: 'forwards' },
@@ -390,19 +390,26 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
   }
 
   // ── The night lifts on the library. ──
-  // The camera keeps going down after the drop as the night fades, so it feels like
-  // following it in, to the library's sea where it has already arrived.
+  // The camera keeps going down after the drop while day breaks over the scene, so it
+  // feels like following it in and coming up in the library, where it has already arrived.
+  // Dawn is a plain sheet of the page's own white: a straight dissolve laid the sea's gold
+  // dots over the library's text in a muddy grey frame.
   landed = { id, at: performance.now() }
   navigate()
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-  const out = skipped ? 250 : 800
-  if (!skipped) camTo({ y: cam.y + H * 0.22, s: cam.s * 1.04 }, out + 200, easeIn)
-  if (!barsOpen) {
-    barTop.animate([{ transform: 'none' }, { transform: 'translateY(-100%)' }], { duration: out, easing: 'ease-in', fill: 'forwards' })
-    barBottom.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: out, easing: 'ease-in', fill: 'forwards' })
+  if (skipped) {
+    if (!barsOpen) {
+      barTop.animate([{ transform: 'none' }, { transform: 'translateY(-100%)' }], { duration: 250, easing: 'ease-in', fill: 'forwards' })
+      barBottom.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: 250, easing: 'ease-in', fill: 'forwards' })
+    }
+  } else {
+    const dawn = el('div', 'ceremony-dawn')
+    overlay.insertBefore(dawn, flash)
+    camTo({ y: cam.y + H * 0.3, s: cam.s * 1.06 }, 900, easeIn)
+    await fade(dawn, 0, 1, 650, 0, 'cubic-bezier(0.5, 0, 0.6, 1)').finished
   }
   if (meta && theme !== undefined) meta.content = theme
-  await overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: out, easing: 'ease-in-out', fill: 'forwards' }).finished
+  await overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: skipped ? 250 : 380, easing: 'ease-out', fill: 'forwards' }).finished
   cancelAnimationFrame(raf)
   removeEventListener('resize', onResize)
   overlay.remove()
@@ -423,6 +430,12 @@ interface Story {
  */
 /** The moon hangs off to the left, so the drop lands in dark water where its rings show. */
 const MOON: [number, number, number] = [-0.16, 0.12, 0.98]
+/**
+ * How brightly the sea is printed. At full weight the moon's path filled half the screen with
+ * gold and the drop, a small light, was lost in it; at this weight the water is dark and quiet
+ * and the drop is the brightest thing in the scene, while its rings still catch the light.
+ */
+const SEA_INK = 0.5
 
 function startSea(glCanvas: HTMLCanvasElement, canvas: HTMLCanvasElement, W: number, H: number, u: number, surfaceY: number, story: Story) {
   const water = createSea(glCanvas)
@@ -458,7 +471,7 @@ function startSea(glCanvas: HTMLCanvasElement, canvas: HTMLCanvasElement, W: num
     const dt = Math.min(0.05, (now - (last || now)) / 1000)
     last = now
     const horizon = H / 2 + (horizonY - c.y) * c.s
-    water?.render({ time: (now - t0) / 1000, pitch: Math.max(-0.7, Math.min(0.9, pitchForHorizon(horizon, H))), night: 1, drift: (now - t0) / 1000 * 0.4, sun: MOON })
+    water?.render({ time: (now - t0) / 1000, pitch: Math.max(-0.7, Math.min(0.9, pitchForHorizon(horizon, H))), night: 1, drift: (now - t0) / 1000 * 0.4, sun: MOON, ink: SEA_INK })
 
     // Stars, in screen space, only above the horizon.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -515,10 +528,10 @@ function startSea(glCanvas: HTMLCanvasElement, canvas: HTMLCanvasElement, W: num
       const p = Math.min(1, (now - sinking.t0) / 2400)
       const y = surfaceY + 10 * u + H * 0.22 * easeOut(p)
       const x = W / 2 + 6 * u * Math.sin(p * 5)
-      const a = 1 - p * 0.7
-      const R = 28 * u
+      const a = 1 - p * 0.6
+      const R = 34 * u
       const grad = ctx.createRadialGradient(x, y, 0, x, y, R)
-      grad.addColorStop(0, `rgba(${GOLD}, ${0.55 * a})`)
+      grad.addColorStop(0, `rgba(${GOLD}, ${0.7 * a})`)
       grad.addColorStop(1, `rgba(${GOLD}, 0)`)
       ctx.fillStyle = grad
       ctx.fillRect(x - R, y - R, 2 * R, 2 * R)
