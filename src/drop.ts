@@ -4,16 +4,19 @@ import { haptic, reducedMotion } from './motion'
 /**
  * Filing a quote, as a short film.
  *
- * Letterbox bars slide in and night falls. The camera pushes in on the quote as its words
- * glow gold, then dollies in as they gather into a single drop, which shines. The drop lets
- * go; the camera tilts down after it, pulling back as it falls a long way to reveal a dark
- * ocean. Impact: the camera shakes, light flashes, gold spray crowns up and rings race
- * across the water. The drop sinks, a glowing mote, into the depths, and the night lifts
- * on the library, where the new drop is already in its sea.
+ * Letterbox bars slide in and night falls; stars come out, and the words catch the light one
+ * after another. The camera pushes in as they spiral together into a single drop of gold,
+ * which shines. The drop lets go, shedding gold dust; the camera tilts down after it, pulling
+ * back as it falls a long way to reveal a dark ocean under the moon, where its light reaches
+ * the water before it does. Impact: the camera shakes, light flashes where it went in, gold
+ * spray crowns up and rings race across the water. The drop sinks, a glowing mote, and the
+ * camera follows it down as the night lifts on the library, where the new drop is already
+ * in its sea.
  *
  * The scene is a "world" (DOM for the words and drop, a canvas for sea and sky) seen through
- * one camera, so both move together. Plain DOM on <body>, outside React, so it plays
- * across the change of screen. A tap anywhere skips to the end.
+ * one camera, so both move together. Everything is sized from the screen it plays on, and the
+ * browser's bars go dark with it. Plain DOM on <body>, outside React, so it plays across the
+ * change of screen. A tap anywhere skips to the end; so does turning the phone.
  */
 
 const GOLD = '232, 194, 122'
@@ -36,6 +39,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string) =>
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
+const easeIn = (t: number) => t * t * t
 
 interface Cam {
   x: number
@@ -102,12 +106,19 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
   active = true
   landed = null
   const W = innerWidth, H = innerHeight
-  const center = { x: W / 2, y: H * 0.38 } // where the drop forms, in world coordinates
+  /** One unit of size: the scene is composed on a 390 px wide phone and grows with the screen. */
+  const u = Math.max(0.85, Math.min(1.7, Math.min(W, H * 0.62) / 390))
+  const center = { x: W / 2, y: H * 0.4 } // where the drop forms, in world coordinates
   const surfaceY = Math.round(H * 1.3) // the sea is far below: the camera has to travel to it
 
   // ── A tap skips to the end. ──
   let skipped = false
   let wakers: (() => void)[] = []
+  const skip = () => {
+    skipped = true
+    wakers.forEach((w) => w())
+    wakers = []
+  }
   const wait = (ms: number) =>
     skipped
       ? Promise.resolve()
@@ -115,6 +126,16 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
           const t = setTimeout(r, ms)
           wakers.push(() => (clearTimeout(t), r()))
         })
+  // Turning the phone mid-film would leave the scene framed for the old screen: end it.
+  const onResize = () => {
+    if (Math.abs(innerWidth - W) > 2 || Math.abs(innerHeight - H) > 140) skip()
+  }
+  addEventListener('resize', onResize)
+
+  // The browser's own bars go dark with the night, so the film runs edge to edge.
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  const theme = meta?.content
+  if (meta) meta.content = '#000000'
 
   // ── The stage. ──
   const overlay = el('div', 'ceremony')
@@ -129,11 +150,7 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
   let barsOpen = false
   overlay.append(night, glCanvas, canvas, world, vignette, flash, barTop, barBottom)
   document.body.append(overlay)
-  overlay.addEventListener('pointerdown', () => {
-    skipped = true
-    wakers.forEach((w) => w())
-    wakers = []
-  })
+  overlay.addEventListener('pointerdown', skip)
 
   // ── The camera: one transform for the DOM world and the canvas alike. ──
   const cam: Cam = { x: W / 2, y: H / 2, s: 1 }
@@ -157,83 +174,118 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
     return a > 0.1 ? { x: cam.x + a * Math.sin(age * 83), y: cam.y + a * Math.cos(age * 71), s: cam.s } : cam
   }
 
-  // ── The drop's fall, driven here so the camera can track it. ──
+  // ── The drop's fall, driven here so the camera and the sea can follow it. ──
   let dropY = center.y
-  let sinking: { t0: number } | null = null
-  const sea = startSea(glCanvas, canvas, W, H, surfaceY, () => sinking)
+  const story: Story = { falling: null, sinking: null }
+  const sea = startSea(glCanvas, canvas, W, H, u, surfaceY, story)
 
   const drop = el('div', 'ceremony-drop')
+  const light = el('div', 'ceremony-light')
   const halo = el('div', 'ceremony-halo')
   const bead = el('div', 'ceremony-bead')
   const ring = el('div', 'ceremony-ring')
-  drop.append(halo, ring, bead)
+  drop.append(light, halo, ring, bead)
   // Nothing shows until the words gather.
   bead.style.transform = 'scale(0)'
-  halo.style.opacity = '0'
-  ring.style.opacity = '0'
+  for (const e of [light, halo, ring]) e.style.opacity = '0'
 
   let raf = 0
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame)
     const c = view(now)
     world.style.transform = `translate(${W / 2}px, ${H / 2}px) scale(${c.s}) translate(${-c.x}px, ${-c.y}px)`
-    drop.style.transform = `translate(${center.x}px, ${dropY}px)`
-    sea.draw(now, c)
+    drop.style.transform = `translate(${center.x}px, ${dropY}px) scale(${u})`
+    sea.draw(now, c, dropY)
   }
   raf = requestAnimationFrame(frame)
 
   // ── The words lift off the page into the world. ──
+  // Each word is two layers: the ink as it was on the page, and a gold-lit copy over it.
+  // Crossfading them lights the words without animating a shadow (which repaints every frame).
   const box = source.querySelector<HTMLElement>('.saved-quote') ?? source
-  const words = wordsIn(box).map((w) => {
-    const c = el('span', 'ceremony-word')
-    c.textContent = w.text
-    Object.assign(c.style, w.style, { left: `${w.r.left}px`, top: `${w.r.top}px`, lineHeight: `${w.r.height}px` })
-    world.append(c)
-    return { c, r: w.r, color: w.style.color ?? '' }
+  const found = wordsIn(box)
+  const words = found.map((w) => {
+    const place = (c: HTMLElement) => {
+      Object.assign(c.style, w.style, { left: `${w.r.left}px`, top: `${w.r.top}px`, lineHeight: `${w.r.height}px` })
+      world.append(c)
+      return c
+    }
+    const ink = place(el('span', 'ceremony-word'))
+    ink.textContent = w.text
+    const lit = place(el('span', 'ceremony-word lit'))
+    lit.textContent = w.text
+    lit.style.color = ''
+    lit.style.opacity = '0'
+    return { ink, lit, r: w.r }
   })
+  // A warm light behind the quote, as if the words gave it off.
+  const aura = el('div', 'ceremony-aura')
+  if (found.length) {
+    const top = Math.min(...found.map((w) => w.r.top)), bottom = Math.max(...found.map((w) => w.r.bottom))
+    const left = Math.min(...found.map((w) => w.r.left)), right = Math.max(...found.map((w) => w.r.right))
+    Object.assign(aura.style, { left: `${left - 60}px`, top: `${top - 60}px`, width: `${right - left + 120}px`, height: `${bottom - top + 120}px`, opacity: '0' })
+    world.prepend(aura)
+  }
   box.style.visibility = 'hidden'
   world.append(drop)
 
-  const fade = (e: Element, from: number, to: number, duration: number, delay = 0) =>
-    e.animate([{ opacity: from }, { opacity: to }], { duration, delay, fill: 'both', easing: 'ease-in-out' })
+  const fade = (e: Element, from: number, to: number, duration: number, delay = 0, easing = 'ease-in-out') =>
+    e.animate([{ opacity: from }, { opacity: to }], { duration, delay, fill: 'both', easing })
 
   if (!skipped) {
-    // 1. Bars slide in, night falls, the words glow. The camera begins a slow push in.
-    barTop.animate([{ transform: 'translateY(-100%)' }, { transform: 'none' }], { duration: 900, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)', fill: 'both' })
-    barBottom.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 900, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)', fill: 'both' })
+    // 1. The bars slide in and night falls. Stars come out, and the words catch the light
+    //    one after another, as if a lamp were passing along the line.
+    const bars = { duration: 900, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)', fill: 'both' } as const
+    barTop.animate([{ transform: 'translateY(-100%)' }, { transform: 'none' }], bars)
+    barBottom.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], bars)
     fade(night, 0, 1, 700)
     fade(vignette, 0, 1, 1200, 200)
-    fade(glCanvas, 0, 1, 1000, 300)
-    fade(canvas, 0, 1, 1000, 300)
-    words.forEach(({ c, color }, i) =>
-      c.animate(
-        [
-          { color, textShadow: `0 0 0 rgba(${GOLD}, 0)` },
-          { color: `rgb(${CREAM})`, textShadow: `0 0 16px rgba(${GOLD}, 0.7)` },
-        ],
-        { duration: 700, delay: 150 + Math.min(i * 14, 300), easing: 'ease', fill: 'both' },
-      ),
-    )
-    const quoteMid = words.length ? (Math.min(...words.map((w) => w.r.top)) + Math.max(...words.map((w) => w.r.bottom))) / 2 : center.y
-    camTo({ y: lerp(H / 2, quoteMid, 0.35), s: 1.07 }, 1400, easeInOut)
-    await wait(1000)
+    fade(canvas, 0, 1, 1000, 250)
+    // The sea stays all but invisible until the drop falls toward it, but it is on screen from
+    // the start: the first time a canvas like this is shown, its shader is built, and that
+    // stall belongs here, under the slow fade to night, not at the moment the drop lets go.
+    fade(glCanvas, 0, 0.03, 600)
+    fade(aura, 0, 1, 900, 250, 'ease-out')
+    const step = Math.min(24, 520 / Math.max(1, words.length))
+    words.forEach(({ ink, lit }, i) => {
+      const delay = 180 + i * step
+      fade(ink, 1, 0, 520, delay, 'ease')
+      fade(lit, 0, 1, 520, delay, 'ease')
+    })
+    const quoteMid = found.length ? (Math.min(...found.map((w) => w.r.top)) + Math.max(...found.map((w) => w.r.bottom))) / 2 : center.y
+    camTo({ y: lerp(H / 2, quoteMid, 0.35), s: 1.07 }, 1500, easeInOut)
+    await wait(Math.max(1000, 180 + words.length * step + 540))
   }
 
   if (!skipped) {
-    // 2. The words gather into one drop of gold; the camera dollies in on it.
+    // 2. The words gather into one drop of gold, drawn in on a gentle spiral, last word first
+    //    to leave. The camera dollies in on it.
     const spread = Math.min(460, words.length * 24)
-    const fly = 680
-    words.forEach(({ c, r }, i) => {
-      const dx = center.x - (r.left + r.width / 2), dy = center.y - (r.top + r.height / 2)
-      c.animate(
+    const fly = 760
+    words.forEach(({ ink, lit, r }, i) => {
+      ink.remove()
+      const sx = r.left + r.width / 2, sy = r.top + r.height / 2
+      const dx = center.x - sx, dy = center.y - sy
+      // A quarter-turn swirl: the path bows to the side, all words turning the same way.
+      const bow = 0.32
+      const kx = dx / 2 - dy * bow, ky = dy / 2 + dx * bow
+      const at = (t: number) => {
+        const x = 2 * (1 - t) * t * kx + t * t * dx, y = 2 * (1 - t) * t * ky + t * t * dy
+        const s = lerp(1, 0.08, t * t)
+        return `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s.toFixed(3)})`
+      }
+      lit.animate(
         [
-          { transform: 'none', opacity: 1, filter: 'blur(0px)' },
-          { opacity: 1, offset: 0.72 },
-          { transform: `translate(${dx}px, ${dy}px) scale(0.06)`, opacity: 0, filter: 'blur(1.5px)' },
+          { transform: at(0), opacity: 1 },
+          { transform: at(0.3), opacity: 1, offset: 0.3 },
+          { transform: at(0.6), opacity: 1, offset: 0.6 },
+          { transform: at(0.85), opacity: 0.9, offset: 0.85 },
+          { transform: at(1), opacity: 0 },
         ],
-        { duration: fly, delay: words.length > 1 ? (i / (words.length - 1)) * spread : 0, easing: 'cubic-bezier(0.55, 0, 0.75, 0.2)', fill: 'forwards' },
+        { duration: fly, delay: words.length > 1 ? ((words.length - 1 - i) / (words.length - 1)) * spread : 0, easing: 'cubic-bezier(0.55, 0, 0.8, 0.35)', fill: 'forwards' },
       )
     })
+    fade(aura, 1, 0, spread + fly, 100)
     bead.animate(
       [
         { transform: 'scale(0)' },
@@ -245,6 +297,7 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
       { duration: spread + fly + 200, delay: 120, easing: 'ease-out', fill: 'both' },
     )
     halo.animate([{ opacity: 0, transform: 'scale(0.3)' }, { opacity: 1, transform: 'scale(1)' }], { duration: spread + fly, delay: 200, easing: 'ease-out', fill: 'both' })
+    light.animate([{ opacity: 0, transform: 'scale(0.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: spread + fly + 300, delay: 200, easing: 'ease-out', fill: 'both' })
     camTo({ x: center.x, y: center.y, s: 1.45 }, spread + fly + 300, easeInOut)
     await wait(spread + fly + 260)
   }
@@ -254,20 +307,22 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
     haptic('tap')
     ring.animate(
       [
-        { opacity: 0.9, width: '12px', height: '12px', left: '-6px', top: '-6px' },
-        { opacity: 0, width: '240px', height: '240px', left: '-120px', top: '-120px' },
+        { opacity: 0.95, transform: 'scale(0.06)' },
+        { opacity: 0, transform: 'scale(1)' },
       ],
-      { duration: 1100, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'both' },
+      { duration: 1150, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'both' },
     )
     bead.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 560, easing: 'ease-in-out' })
     halo.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.7)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 560, easing: 'ease-in-out' })
-    camTo({ s: 1.52 }, 700, easeOut)
-    await wait(700)
+    camTo({ s: 1.52 }, 760, easeOut)
+    await wait(760)
   }
 
   if (!skipped) {
-    // 4. It lets go. The camera tilts down after it, pulling back to show the ocean below.
-    const drip = 200, fall = 950
+    // 4. It lets go. The camera tilts down after it, pulling back to show the ocean below,
+    //    and the moon's water rises into view. Gold dust trails the drop, and its own light
+    //    finds the water before it does.
+    const drip = 220, fall = 1000
     const t0 = performance.now()
     const startCam = { ...cam }
     const endCam = { x: W / 2, y: surfaceY - H * 0.16, s: 0.92 }
@@ -280,12 +335,15 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
       ],
       { duration: drip + fall, easing: 'ease-in', fill: 'forwards' },
     )
-    halo.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: drip + fall, fill: 'forwards' })
+    halo.animate([{ opacity: 1 }, { opacity: 0.4 }], { duration: drip + fall, fill: 'forwards' })
+    light.animate([{ opacity: 1 }, { opacity: 0.25 }], { duration: drip + fall, fill: 'forwards' })
+    fade(glCanvas, 0.03, 1, 700, drip + 80, 'ease-out')
     // The frame opens up: the bars draw back so the sea fills the whole screen.
     const open = { duration: 900, delay: drip + 150, easing: 'cubic-bezier(0.5, 0, 0.3, 1)', fill: 'forwards' } as const
     barTop.animate([{ transform: 'none' }, { transform: 'translateY(-100%)' }], open)
     barBottom.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], open)
     barsOpen = true
+    story.falling = { t0: t0 + drip, dur: fall }
     follow = (now) => {
       const t = now - t0
       if (t < drip) {
@@ -315,43 +373,58 @@ export async function fileIntoSea(source: HTMLElement, id: string, navigate: () 
       ],
       { duration: 150, easing: 'ease-out', fill: 'forwards' },
     )
-    halo.animate([{ opacity: 0.35 }, { opacity: 0 }], { duration: 400, fill: 'forwards' })
+    halo.animate([{ opacity: 0.4 }, { opacity: 0 }], { duration: 400, fill: 'forwards' })
+    light.animate([{ opacity: 0.25 }, { opacity: 0 }], { duration: 600, fill: 'forwards' })
+    story.falling = null
     sea.splash(center.x)
-    shake = { t0: performance.now(), amp: 5 }
-    flash.animate([{ opacity: 0 }, { opacity: 0.7, offset: 0.1 }, { opacity: 0 }], { duration: 900, easing: 'ease-out' })
+    shake = { t0: performance.now(), amp: 5 * u }
+    // The light bursts from where it went in, not from the middle of the screen.
+    flash.style.setProperty('--y', `${H / 2 + (surfaceY - cam.y) * cam.s}px`)
+    flash.animate([{ opacity: 0 }, { opacity: 0.6, offset: 0.08 }, { opacity: 0 }], { duration: 1000, easing: 'ease-out' })
     haptic('success')
     // 6. A slow push in on the rings as the drop sinks, glowing, into the depths.
     camTo({ y: surfaceY - H * 0.11, s: 1.0 }, 2600, easeInOut)
     await wait(260)
-    sinking = { t0: performance.now() }
+    story.sinking = { t0: performance.now() }
     await wait(1700)
   }
 
   // ── The night lifts on the library. ──
+  // The camera keeps going down after the drop as the night fades, so it feels like
+  // following it in, to the library's sea where it has already arrived.
   landed = { id, at: performance.now() }
   navigate()
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-  const out = skipped ? 250 : 750
+  const out = skipped ? 250 : 800
+  if (!skipped) camTo({ y: cam.y + H * 0.22, s: cam.s * 1.04 }, out + 200, easeIn)
   if (!barsOpen) {
     barTop.animate([{ transform: 'none' }, { transform: 'translateY(-100%)' }], { duration: out, easing: 'ease-in', fill: 'forwards' })
     barBottom.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: out, easing: 'ease-in', fill: 'forwards' })
   }
+  if (meta && theme !== undefined) meta.content = theme
   await overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: out, easing: 'ease-in-out', fill: 'forwards' }).finished
   cancelAnimationFrame(raf)
+  removeEventListener('resize', onResize)
   overlay.remove()
   active = false
+}
+
+/** What the sea needs to know about the drop: when it is falling toward the water, and when it went under. */
+interface Story {
+  falling: { t0: number; dur: number } | null
+  sinking: { t0: number } | null
 }
 
 /**
  * The night: a 3D sea under a low moon, printed in dots (glsea.ts), seen at the tilt that
  * puts its horizon where the scene's camera says the horizon is. Over it, on a 2D canvas
- * in the scene's own coordinates, the splash: a glow, gold spray, and the drop sinking as
- * a glowing mote.
+ * in the scene's own coordinates: stars, the gold dust the drop sheds as it falls, its
+ * light on the water as it nears, the splash, and the drop sinking as a glowing mote.
  */
 /** The moon hangs off to the left, so the drop lands in dark water where its rings show. */
 const MOON: [number, number, number] = [-0.16, 0.12, 0.98]
 
-function startSea(glCanvas: HTMLCanvasElement, canvas: HTMLCanvasElement, W: number, H: number, surfaceY: number, sinkingNow: () => { t0: number } | null) {
+function startSea(glCanvas: HTMLCanvasElement, canvas: HTMLCanvasElement, W: number, H: number, u: number, surfaceY: number, story: Story) {
   const water = createSea(glCanvas)
   const dpr = Math.min(2, window.devicePixelRatio || 1)
   canvas.width = W * dpr
@@ -361,62 +434,104 @@ function startSea(glCanvas: HTMLCanvasElement, canvas: HTMLCanvasElement, W: num
   const horizonY = surfaceY - H * 0.34
   let seed = 7
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  /** Stars on the screen's lattice, far away: they drift up only a little as the camera tilts down. */
+  const LATTICE = 14
+  const stars = Array.from({ length: Math.round((W * H) / 9000) }, () => ({
+    x: (Math.floor(rand() * (W / LATTICE)) + 0.5) * LATTICE,
+    y: (Math.floor(rand() * (H / LATTICE)) + 0.5) * LATTICE,
+    r: 0.5 + rand() * rand() * 1.3,
+    phase: rand() * Math.PI * 2,
+    speed: 0.8 + rand() * 1.6,
+  }))
   const splashes: { x: number; t0: number }[] = []
   /** Droplets, in the scene's coordinates; each leaves the water at `at`. */
   const spray: { x: number; y: number; vx: number; vy: number; r: number; at: number }[] = []
+  /** Gold dust shed by the falling drop, at even spacing so it reads as a dotted line. */
+  const dust: { x: number; y: number; t0: number; r: number }[] = []
+  let lastDustY = -Infinity
   let last = 0
   let cam: Cam = { x: W / 2, y: H / 2, s: 1 }
   const t0 = performance.now()
 
-  const draw = (now: number, c: Cam) => {
+  const draw = (now: number, c: Cam, dropY: number) => {
     cam = c
     const dt = Math.min(0.05, (now - (last || now)) / 1000)
     last = now
     const horizon = H / 2 + (horizonY - c.y) * c.s
     water?.render({ time: (now - t0) / 1000, pitch: Math.max(-0.7, Math.min(0.9, pitchForHorizon(horizon, H))), night: 1, drift: (now - t0) / 1000 * 0.4, sun: MOON })
 
+    // Stars, in screen space, only above the horizon.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+    const rise = (c.y - H / 2) * 0.18
+    for (const s of stars) {
+      const y = s.y - rise
+      const room = horizon - y
+      if (room < 6 || y < -4) continue
+      const tw = 0.55 + 0.45 * Math.sin((now / 1000) * s.speed + s.phase)
+      ctx.fillStyle = `rgba(${CREAM}, ${(0.12 + 0.5 * tw * s.r) * Math.min(1, room / 60)})`
+      ctx.beginPath()
+      ctx.arc(s.x, y, s.r, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
     ctx.setTransform(dpr * c.s, 0, 0, dpr * c.s, dpr * (W / 2 - c.x * c.s), dpr * (H / 2 - c.y * c.s))
-    ctx.clearRect(c.x - W / c.s, c.y - H / c.s, (2 * W) / c.s, (2 * H) / c.s)
+
+    // The falling drop's light on the water below, growing as it nears: the sea knows it is coming.
+    const falling = story.falling
+    if (falling) {
+      const p = Math.max(0, Math.min(1, (now - falling.t0) / falling.dur))
+      const g = p * p * p * 0.42
+      const rad = 70 * u * (0.5 + p)
+      if (g > 0.005) glowOnWater(W / 2, rad, g)
+      // Dust: one mote every few pixels of fall, each fading and settling behind.
+      if (p > 0.02 && dropY - lastDustY > 9 * u) {
+        dust.push({ x: W / 2 + (rand() - 0.5) * 3 * u, y: dropY - 6 * u, t0: now, r: (0.9 + rand() * 0.8) * u })
+        lastDustY = dropY
+      }
+    }
+    for (let i = dust.length - 1; i >= 0; i--) {
+      const d = dust[i], a = 1 - (now - d.t0) / 650
+      if (a <= 0) {
+        dust.splice(i, 1)
+        continue
+      }
+      d.y += 14 * u * dt // a little drift, as if it hung in the air
+      ctx.fillStyle = `rgba(${GOLD}, ${0.85 * a * a})`
+      ctx.beginPath()
+      ctx.arc(d.x, d.y, d.r * (0.5 + 0.5 * a), 0, Math.PI * 2)
+      ctx.fill()
+    }
 
     // A glow where it went in.
     for (const sp of splashes) {
-      const g = Math.max(0, 0.5 * Math.exp(-((now - sp.t0) / 1000) * 2.6))
-      if (g < 0.01) continue
-      const grad = ctx.createRadialGradient(sp.x, surfaceY, 0, sp.x, surfaceY, 60)
-      grad.addColorStop(0, `rgba(255, 240, 205, ${g})`)
-      grad.addColorStop(0.4, `rgba(${GOLD}, ${g * 0.5})`)
-      grad.addColorStop(1, `rgba(${GOLD}, 0)`)
-      ctx.fillStyle = grad
-      ctx.save()
-      ctx.translate(sp.x, surfaceY)
-      ctx.scale(1, 0.35) // lying on the water, seen from a low angle
-      ctx.translate(-sp.x, -surfaceY)
-      ctx.fillRect(sp.x - 60, surfaceY - 60, 120, 120)
-      ctx.restore()
+      const g = Math.max(0, 0.55 * Math.exp(-((now - sp.t0) / 1000) * 2.4))
+      if (g >= 0.01) glowOnWater(sp.x, 64 * u, g, true)
     }
 
     // The drop, sunk: a glowing mote drifting down into the dark.
-    const sinking = sinkingNow()
+    const sinking = story.sinking
     if (sinking) {
       const p = Math.min(1, (now - sinking.t0) / 2400)
-      const y = surfaceY + 10 + H * 0.22 * easeOut(p)
-      const x = W / 2 + 6 * Math.sin(p * 5)
-      const a = 1 - p * 0.75
-      const grad = ctx.createRadialGradient(x, y, 0, x, y, 26)
+      const y = surfaceY + 10 * u + H * 0.22 * easeOut(p)
+      const x = W / 2 + 6 * u * Math.sin(p * 5)
+      const a = 1 - p * 0.7
+      const R = 28 * u
+      const grad = ctx.createRadialGradient(x, y, 0, x, y, R)
       grad.addColorStop(0, `rgba(${GOLD}, ${0.55 * a})`)
       grad.addColorStop(1, `rgba(${GOLD}, 0)`)
       ctx.fillStyle = grad
-      ctx.fillRect(x - 26, y - 26, 52, 52)
+      ctx.fillRect(x - R, y - R, 2 * R, 2 * R)
       ctx.fillStyle = `rgba(255, 240, 205, ${a})`
       ctx.beginPath()
-      ctx.arc(x, y, 2.6, 0, Math.PI * 2)
+      ctx.arc(x, y, 2.6 * u, 0, Math.PI * 2)
       ctx.fill()
     }
 
     ctx.fillStyle = `rgb(${GOLD})`
     for (const s of spray) {
       if (now < s.at) continue
-      s.vy += 950 * dt
+      s.vy += 950 * u * dt
       s.x += s.vx * dt
       s.y += s.vy * dt
       ctx.beginPath()
@@ -424,6 +539,21 @@ function startSea(glCanvas: HTMLCanvasElement, canvas: HTMLCanvasElement, W: num
       ctx.fill()
     }
     for (let i = spray.length - 1; i >= 0; i--) if (spray[i].vy > 0 && spray[i].y > surfaceY) spray.splice(i, 1)
+  }
+
+  /** A pool of light lying on the water, flattened by the low angle we see it from. */
+  function glowOnWater(x: number, rad: number, g: number, hot = false) {
+    const grad = ctx.createRadialGradient(x, surfaceY, 0, x, surfaceY, rad)
+    grad.addColorStop(0, hot ? `rgba(255, 240, 205, ${g})` : `rgba(${CREAM}, ${g})`)
+    grad.addColorStop(0.4, `rgba(${GOLD}, ${g * 0.5})`)
+    grad.addColorStop(1, `rgba(${GOLD}, 0)`)
+    ctx.fillStyle = grad
+    ctx.save()
+    ctx.translate(x, surfaceY)
+    ctx.scale(1, 0.35)
+    ctx.translate(-x, -surfaceY)
+    ctx.fillRect(x - rad, surfaceY - rad, 2 * rad, 2 * rad)
+    ctx.restore()
   }
 
   return {
@@ -440,24 +570,24 @@ function startSea(glCanvas: HTMLCanvasElement, canvas: HTMLCanvasElement, W: num
       // flattened by the low angle we see the water from.
       for (let i = 0; i < 38; i++) {
         const a = (i / 38) * Math.PI * 2 + rand() * 0.15
-        const out = 70 + rand() * 70
+        const out = (70 + rand() * 70) * u
         spray.push({
-          x: x + Math.cos(a) * 9, y: surfaceY + Math.sin(a) * 2.5,
-          vx: Math.cos(a) * out, vy: -(240 + rand() * 120) + Math.sin(a) * 25,
-          r: 0.9 + rand() * 1.4, at: now,
+          x: x + Math.cos(a) * 9 * u, y: surfaceY + Math.sin(a) * 2.5 * u,
+          vx: Math.cos(a) * out, vy: (-(240 + rand() * 120) + Math.sin(a) * 25) * u,
+          r: (0.9 + rand() * 1.4) * u, at: now,
         })
       }
       // Then the jet: a column rising from the middle as the crater closes, which throws
       // off one bright droplet at its top.
       for (let i = 0; i < 7; i++) {
-        spray.push({ x: x + (rand() - 0.5) * 2, y: surfaceY, vx: (rand() - 0.5) * 8, vy: -(250 + i * 38), r: 2.2 - i * 0.15, at: now + 160 })
+        spray.push({ x: x + (rand() - 0.5) * 2 * u, y: surfaceY, vx: (rand() - 0.5) * 8 * u, vy: -(250 + i * 38) * u, r: (2.2 - i * 0.15) * u, at: now + 160 })
       }
-      spray.push({ x, y: surfaceY, vx: 6, vy: -560, r: 2.8, at: now + 175 })
+      spray.push({ x, y: surfaceY, vx: 6 * u, vy: -560 * u, r: 2.8 * u, at: now + 175 })
       // And a few fine droplets flung wide.
       for (let i = 0; i < 10; i++) {
         const a = -Math.PI / 2 + (rand() - 0.5) * 2.6
-        const v = 300 + rand() * 200
-        spray.push({ x, y: surfaceY - 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.9, r: 0.5 + rand() * 0.5, at: now })
+        const v = (300 + rand() * 200) * u
+        spray.push({ x, y: surfaceY - 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.9, r: (0.5 + rand() * 0.5) * u, at: now })
       }
     },
   }

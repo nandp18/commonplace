@@ -768,6 +768,12 @@ html[data-nav='zoom']::view-transition-new(root) { animation: vt-fade-in 0.4s ea
 .ceremony-sea { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .ceremony-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
 .ceremony-word { position: absolute; white-space: pre; pointer-events: none; will-change: transform, opacity; }
+/* The lit copy of a word. Its glow is painted once; only its opacity and position animate. */
+.ceremony-word.lit { color: rgb(245, 228, 190); text-shadow: 0 0 14px rgba(232, 194, 122, 0.6), 0 0 2px rgba(255, 236, 190, 0.5); }
+.ceremony-aura {
+  position: absolute; pointer-events: none; will-change: opacity;
+  background: radial-gradient(closest-side, rgba(232, 194, 122, 0.16), rgba(232, 194, 122, 0.05) 60%, transparent);
+}
 .ceremony-drop { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 .ceremony-vignette {
   position: absolute; inset: 0; pointer-events: none; opacity: 0;
@@ -775,9 +781,12 @@ html[data-nav='zoom']::view-transition-new(root) { animation: vt-fade-in 0.4s ea
 }
 .ceremony-flash {
   position: absolute; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen;
-  background: radial-gradient(70% 50% at 50% 60%, rgba(255, 236, 190, 0.55), rgba(232, 194, 122, 0.12) 60%, transparent);
+  background: radial-gradient(75% 45% at 50% var(--y, 60%), rgba(255, 236, 190, 0.55), rgba(232, 194, 122, 0.12) 55%, transparent);
 }
-.ceremony-bar { position: absolute; left: 0; right: 0; height: max(7vh, 44px); background: #000; pointer-events: none; }
+/* Letterbox bars that also cover the notch and the home indicator, so the frame sits inside what you can see. */
+.ceremony-bar { position: absolute; left: 0; right: 0; background: #000; pointer-events: none; will-change: transform; }
+.ceremony-bar.top { height: calc(env(safe-area-inset-top) + clamp(30px, 6vh, 64px)); }
+.ceremony-bar.bottom { height: calc(env(safe-area-inset-bottom) + clamp(30px, 6vh, 64px)); }
 .ceremony-bar.top { top: 0; transform: translateY(-100%); }
 .ceremony-bar.bottom { bottom: 0; transform: translateY(100%); }
 .ceremony-bead {
@@ -790,8 +799,13 @@ html[data-nav='zoom']::view-transition-new(root) { animation: vt-fade-in 0.4s ea
   background: radial-gradient(circle, rgba(232, 194, 122, 0.32), rgba(232, 194, 122, 0.08) 45%, transparent 70%);
 }
 .ceremony-ring {
-  position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%;
-  border: 1.5px solid rgba(240, 210, 150, 0.9); opacity: 0;
+  position: absolute; left: -120px; top: -120px; width: 240px; height: 240px; border-radius: 50%;
+  border: 1.5px solid rgba(240, 210, 150, 0.9); opacity: 0; will-change: transform, opacity;
+}
+/* The drop's light on the night around it. */
+.ceremony-light {
+  position: absolute; left: -260px; top: -260px; width: 520px; height: 520px; border-radius: 50%; mix-blend-mode: screen;
+  background: radial-gradient(closest-side, rgba(232, 194, 122, 0.14), rgba(232, 194, 122, 0.05) 50%, transparent);
 }
 
 /* The WebGL ocean lab. */
